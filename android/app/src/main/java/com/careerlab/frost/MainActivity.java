@@ -9,6 +9,11 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import java.util.ArrayList;
+import java.util.Locale;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -39,14 +44,30 @@ public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net", BASE="https://"+HOST+"/assets/";
     // Pinned to the provisioned project; remote pages never load in the JavaScript bridge WebView.
     private static final String CLOUD_HOST="zlubntcgvebomrnaeode.supabase.co";
-    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","data.js","daily.js","style.css","mobile.css","frost.png","app-icon.png","sync-core.js","cloud-config.js","cloud.js","mobile-experience.js","mobile-experience.css"));
+    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","data.js","daily.js","style.css","mobile.css","frost.png","app-icon.png","sync-core.js","cloud-config.js","cloud.js","mobile-experience.js","mobile-experience.css","course-data.js","academy.js","academy.css"));
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private String pendingBackup;
     private boolean pendingTest;
+    private TextToSpeech teacher;
+    private boolean teacherReady;
+    private String speechRequest;
+    private static final int SPEECH_INPUT=204;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         ReminderReceiver.channel(this);
+        teacher=new TextToSpeech(this,status->{
+            if(status!=TextToSpeech.SUCCESS||teacher==null)return;
+            int lang=teacher.setLanguage(new Locale("en","IN"));
+            if(lang==TextToSpeech.LANG_MISSING_DATA||lang==TextToSpeech.LANG_NOT_SUPPORTED)lang=teacher.setLanguage(Locale.US);
+            teacherReady=lang!=TextToSpeech.LANG_MISSING_DATA&&lang!=TextToSpeech.LANG_NOT_SUPPORTED;
+            teacher.setSpeechRate(0.94f);
+            teacher.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+                @Override public void onStart(String id){}
+                @Override public void onDone(String id){reportTeacher(id,true);}
+                @Override public void onError(String id){reportTeacher(id,false);}
+            });
+        });
         // The outer native container owns insets; padding a WebView does not
         // constrain its HTML viewport or position:fixed navigation reliably.
         getWindow().setStatusBarColor(0xFF101820);
@@ -111,6 +132,32 @@ public final class MainActivity extends Activity {
         ReminderReceiver.schedule(this);
     }
     @Override protected void onResume(){super.onResume();if(web!=null)web.evaluateJavascript("if(typeof render==='function')render();if(window.FrostCloud)window.FrostCloud.sync();",null);}
+    private void reportTeacher(String token, boolean success){
+        runOnUiThread(()->{if(web!=null)web.evaluateJavascript("if(window.FrostAcademyNativeSpeech)window.FrostAcademyNativeSpeech("+JSONObject.quote(token)+","+success+")",null);});
+    }
+    private void reportTranscript(String token,String text,String error){
+        if(token==null||web==null)return;
+        web.evaluateJavascript("if(window.FrostAcademyNativeResult)window.FrostAcademyNativeResult("+JSONObject.quote(token)+","+JSONObject.quote(text)+","+JSONObject.quote(error)+")",null);
+    }
+    private void startVoiceInput(String token){
+        if(speechRequest!=null){reportTranscript(token,"","Recognition already open. Finish it and try again.");return;}
+        if(teacher!=null)teacher.stop();
+        speechRequest=token;
+        Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-IN");
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT,"Answer Frost's question");
+        try{startActivityForResult(i,SPEECH_INPUT);}catch(Exception e){
+            speechRequest=null;reportTranscript(token,"","No speech recognition service is installed. You can type your answer.");
+        }
+    }
+    @Override protected void onPause(){super.onPause();if(teacher!=null)teacher.stop();}
+    @Override protected void onDestroy(){
+        if(teacher!=null){teacher.stop();teacher.shutdown();teacher=null;}
+        teacherReady=false;
+        super.onDestroy();
+    }
     private void permission(boolean test){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
             pendingTest=test;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},102);
@@ -122,6 +169,19 @@ public final class MainActivity extends Activity {
         pendingTest=false;
     }
     private final class Bridge {
+        @JavascriptInterface public void speak(String text,String token){
+            if(text==null||token==null||token.length()>64)return;
+            final String words=text.substring(0,Math.min(text.length(),3800));
+            runOnUiThread(()->{
+                if(!teacherReady||teacher==null){reportTeacher(token,false);return;}
+                if(teacher.speak(words,TextToSpeech.QUEUE_FLUSH,null,token)==TextToSpeech.ERROR)reportTeacher(token,false);
+            });
+        }
+        @JavascriptInterface public void stopSpeech(){runOnUiThread(()->{if(teacher!=null)teacher.stop();});}
+        @JavascriptInterface public void listen(String token){
+            if(token==null||!token.matches("[a-zA-Z0-9-]{1,64}"))return;
+            runOnUiThread(()->startVoiceInput(token));
+        }
         @JavascriptInterface public void configure(boolean enabled,int start,int end,String completed){
             if(completed==null||completed.length()>10)completed="";
             final String d=completed;runOnUiThread(()->ReminderReceiver.configure(MainActivity.this,enabled,start,end,d));
@@ -137,6 +197,15 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==SPEECH_INPUT){
+            String token=speechRequest;speechRequest=null;
+            ArrayList<String> results=result==RESULT_OK&&data!=null?data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS):null;
+            String answer=results!=null&&!results.isEmpty()?results.get(0):"";
+            if(answer==null)answer="";
+            answer=answer.substring(0,Math.min(answer.length(),10000));
+            reportTranscript(token,answer,answer.isEmpty()?"No transcript received. Try again or type your answer.":"");
+            return;
+        }
         if(request==201&&chooser!=null){chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));chooser=null;}
         if(request==203&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             try(InputStream in=getContentResolver().openInputStream(data.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){

@@ -15,3 +15,6 @@ Frost v1.3.0 has an original playful oval white tiger mascot with little striped
 The full-body Frost mascot is preserved; a separate original close-up launcher and favicon are provided in `app-icon.png`.
 
 Android 1.3.0 and mobile web introduce a dark sky-blue daily trail, dedicated phone learning/practice/build/profile screens and native root-container system bar insets. Desktop workspace remains available. Run `node mobile-render.test.cjs` for presentation logic smoke tests.
+
+## Frost Academy — 1.4.0
+23 original interactive courses: 69 teaching cards with visual walkthroughs, 92 objective checks, 23 spoken/self-reviewed interview exercises and implementation labs. Native Android TTS and system speech recognition, browser speech fallback, editable transcript, mastery and weak review. No paid AI API used. Run `node academy.test.cjs` and existing sync tests. Spoken answers are not automatically semantically graded; transcript is not uploaded by Frost or saved in lesson records.
