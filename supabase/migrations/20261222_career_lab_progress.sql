@@ -4,7 +4,7 @@ create table if not exists public.career_lab_progress (
   revision bigint not null default 1 check (revision > 0),
   payload jsonb not null check (
     jsonb_typeof(payload) = 'object'
-    and payload->>'version' = '1'
+    and payload->>'version' is not distinct from '1'
     and octet_length(payload::text) <= 2097152
   ),
   updated_at timestamptz not null default now()
@@ -19,7 +19,11 @@ using ((select auth.uid()) = user_id);
 
 -- A constrained CAS write: neither a caller-supplied user ID nor a service key.
 -- Return 40001 on a revision conflict. The client must fetch, merge, and retry.
-create or replace function public.career_lab_write(p_expected bigint, p_payload jsonb)
+create schema if not exists career_lab_private;
+revoke all on schema career_lab_private from public, anon, authenticated;
+grant usage on schema career_lab_private to authenticated;
+
+create or replace function career_lab_private.career_lab_write(p_expected bigint, p_payload jsonb)
 returns table(revision bigint, payload jsonb, updated_at timestamptz)
 language plpgsql security definer set search_path = ''
 as $$
@@ -47,5 +51,14 @@ begin
 end;
 $$;
 
+revoke all on function career_lab_private.career_lab_write(bigint, jsonb) from public, anon, authenticated;
+grant execute on function career_lab_private.career_lab_write(bigint, jsonb) to authenticated;
+
+-- Public API wrapper runs with caller privileges; the narrow privileged implementation
+-- stays in a non-exposed schema.
+create or replace function public.career_lab_write(p_expected bigint, p_payload jsonb)
+returns table(revision bigint, payload jsonb, updated_at timestamptz)
+language sql security invoker set search_path = ''
+as $$ select * from career_lab_private.career_lab_write(p_expected, p_payload) $$;
 revoke all on function public.career_lab_write(bigint, jsonb) from public, anon, authenticated;
 grant execute on function public.career_lab_write(bigint, jsonb) to authenticated;

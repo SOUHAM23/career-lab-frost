@@ -1,6 +1,6 @@
-# Cloud sync staging branch
+# Cloud sync and release guide
 
-Status: client + Android bridge + database migration implemented and tested with simulated clients. Production is intentionally unchanged until the Supabase project is provisioned and its migration and endpoint are verified.
+Status: Supabase project provisioned, RLS and grants verified, security advisors clear, client sync tests passed. Both web and Android use the same public client configuration.
 
 ## Provision and release
 1. Create a dedicated Supabase project on a free plan (do not upgrade billing automatically). Apply `supabase/migrations/20261222_career_lab_progress.sql` as a migration. Verify RLS, grants and the constrained revision update function.

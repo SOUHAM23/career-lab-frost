@@ -35,7 +35,7 @@ import java.util.Set;
 public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net", BASE="https://"+HOST+"/assets/";
     // Pinned to the provisioned project; remote pages never load in the JavaScript bridge WebView.
-    private static final String CLOUD_HOST="";
+    private static final String CLOUD_HOST="zlubntcgvebomrnaeode.supabase.co";
     private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","data.js","daily.js","style.css","mobile.css","frost.png","sync-core.js","cloud-config.js","cloud.js"));
     private WebView web;
     private ValueCallback<Uri[]> chooser;
