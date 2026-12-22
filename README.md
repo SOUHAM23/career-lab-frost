@@ -5,3 +5,5 @@ Personal GenAI career learning workspace and offline-capable Android app with Fr
 Web production: https://career-lab-frost.vercel.app/
 
 Android builds: GitHub Actions → Build Career Lab APK. See `DEPLOYMENT.md` for setup, build, notifications and backup instructions.
+
+Cloud sync is staged in this branch pending Supabase provisioning. See CLOUD_SYNC.md.

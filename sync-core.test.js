@@ -1,0 +1,8 @@
+const {FrostMerge:M}=require("./dist/sync-core.js"),assert=require("node:assert/strict");
+let base={version:1,phases:[{id:"p",topics:[{id:"a",status:"Not started",notes:""},{id:"b",status:"Not started",notes:""}]}],projects:[{id:"x",milestones:[{id:"m",done:false}]}],attempts:[],mockHistory:[],activity:[],daily:{target:2,days:{"2026-12-22":{actions:[],complete:false}}}};
+let a=M.copy(base),b=M.copy(base);a.phases[0].topics[0].status="Completed";b.phases[0].topics[1].notes="my notes";b.projects[0].milestones[0].done=true;a.daily.days["2026-12-22"].actions=["topic:a"];b.daily.days["2026-12-22"].actions=["milestone:m"];
+let m=M.reconcile(base,a,b);assert.equal(m.value.phases[0].topics[0].status,"Completed");assert.equal(m.value.phases[0].topics[1].notes,"my notes");assert.equal(m.value.projects[0].milestones[0].done,true);assert.equal(m.value.daily.days["2026-12-22"].complete,true);assert.equal(m.conflicts.length,0);
+a=M.copy(base);b=M.copy(base);a.phases[0].topics[0].notes="phone";b.phases[0].topics[0].notes="pc";m=M.reconcile(base,a,b);assert.equal(m.value.phases[0].topics[0].notes,"phone");assert.equal(m.conflicts.length,1);
+a=M.copy(base);b=M.copy(base);a.phases[0].topics.splice(0,1);b.phases[0].topics[1].notes="keep";m=M.reconcile(base,a,b);assert.deepEqual(m.value.phases[0].topics.map(t=>t.id),["b"]);assert.equal(m.value.phases[0].topics[0].notes,"keep");
+a=M.copy(base);b=M.copy(base);a.attempts=[{id:"123",date:2}];b.attempts=[{id:"456",date:3}];m=M.reconcile(base,a,b);assert.deepEqual(m.value.attempts.map(t=>t.id),["456","123"]);
+console.log("Cross-device merge tests passed: concurrent edits, completion, daily streak, deletion, attempt union, conflicting notes.");
