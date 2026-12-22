@@ -1,0 +1,120 @@
+package com.careerlab.frost;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+public final class MainActivity extends Activity {
+    private static final String HOST="appassets.androidplatform.net", BASE="https://"+HOST+"/assets/";
+    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","data.js","daily.js","style.css","mobile.css","frost.png"));
+    private WebView web;
+    private ValueCallback<Uri[]> chooser;
+    private String pendingBackup;
+    private boolean pendingTest;
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        ReminderReceiver.channel(this);
+        web=new WebView(this);
+        web.setBackgroundColor(0xFFF5F7FA);
+        setContentView(web);
+        if(Build.VERSION.SDK_INT>=30){
+            // Target SDK 35 draws edge to edge: respect system bars and keyboard.
+            web.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });web.requestApplyInsets();
+        }
+        WebSettings s=web.getSettings();
+        s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.addJavascriptInterface(new Bridge(),"FrostAndroid");
+        web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
+                Uri uri=req.getUrl();String path=uri.getPath();
+                if("https".equals(uri.getScheme())&&HOST.equals(uri.getHost())&&path!=null&&path.startsWith("/assets/")){
+                    String file=path.substring("/assets/".length());
+                    if(ASSETS.contains(file))try{
+                        String mime=file.endsWith(".html")?"text/html":file.endsWith(".js")?"application/javascript":file.endsWith(".css")?"text/css":"image/png";
+                        return new WebResourceResponse(mime,file.endsWith(".png")?null:"UTF-8",getAssets().open(file));
+                    }catch(IOException ignored){}
+                }
+                return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
+                Uri u=req.getUrl();
+                if(HOST.equals(u.getHost())&&"https".equals(u.getScheme()))return false;
+                if(req.isForMainFrame()&&req.hasGesture()&&("http".equals(u.getScheme())||"https".equals(u.getScheme())))try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception ignored){}
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,FileChooserParams params){
+                if(chooser!=null)chooser.onReceiveValue(null);
+                chooser=callback;
+                try{startActivityForResult(params.createIntent(),201);}catch(Exception e){chooser.onReceiveValue(null);chooser=null;}
+                return true;
+            }
+        });
+        web.loadUrl(BASE+"index.html");
+        ReminderReceiver.schedule(this);
+    }
+    @Override protected void onResume(){super.onResume();if(web!=null)web.evaluateJavascript("if(typeof render==='function')render();",null);}
+    private void permission(boolean test){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            pendingTest=test;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},102);
+        }else if(test){if(ReminderReceiver.canNotify(this))ReminderReceiver.send(this,true);else Toast.makeText(this,"Enable Career Lab notifications in Android settings.",Toast.LENGTH_LONG).show();}
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==102&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED){ReminderReceiver.schedule(this);if(pendingTest)ReminderReceiver.send(this,true);}
+        pendingTest=false;
+    }
+    private final class Bridge {
+        @JavascriptInterface public void configure(boolean enabled,int start,int end,String completed){
+            if(completed==null||completed.length()>10)completed="";
+            final String d=completed;runOnUiThread(()->ReminderReceiver.configure(MainActivity.this,enabled,start,end,d));
+        }
+        @JavascriptInterface public void requestPermission(){runOnUiThread(()->permission(false));}
+        @JavascriptInterface public void testNotification(){runOnUiThread(()->permission(true));}
+        @JavascriptInterface public void copy(String text){runOnUiThread(()->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Career Lab",text));Toast.makeText(MainActivity.this,"Copied",Toast.LENGTH_SHORT).show();});}
+        @JavascriptInterface public void exportBackup(String json){
+            if(json==null||json.length()>8_000_000)return;
+            runOnUiThread(()->{pendingBackup=json;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"career-lab-backup.json");startActivityForResult(i,202);});
+        }
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==201&&chooser!=null){chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));chooser=null;}
+        if(request==202){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pendingBackup!=null)try(OutputStream out=getContentResolver().openOutputStream(data.getData())){
+            if(out==null)throw new IOException("No output");out.write(pendingBackup.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Backup saved",Toast.LENGTH_SHORT).show();
+        }catch(IOException e){Toast.makeText(this,"Could not save backup",Toast.LENGTH_LONG).show();}pendingBackup=null;}
+    }
+}
