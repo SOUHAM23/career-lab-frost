@@ -11,6 +11,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -36,7 +39,7 @@ public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net", BASE="https://"+HOST+"/assets/";
     // Pinned to the provisioned project; remote pages never load in the JavaScript bridge WebView.
     private static final String CLOUD_HOST="zlubntcgvebomrnaeode.supabase.co";
-    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","data.js","daily.js","style.css","mobile.css","frost.png","app-icon.png","sync-core.js","cloud-config.js","cloud.js"));
+    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","data.js","daily.js","style.css","mobile.css","frost.png","app-icon.png","sync-core.js","cloud-config.js","cloud.js","mobile-experience.js","mobile-experience.css"));
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private String pendingBackup;
@@ -44,17 +47,32 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         ReminderReceiver.channel(this);
+        // The outer native container owns insets; padding a WebView does not
+        // constrain its HTML viewport or position:fixed navigation reliably.
+        getWindow().setStatusBarColor(0xFF101820);
+        getWindow().setNavigationBarColor(0xFF101820);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        FrameLayout root=new FrameLayout(this);
+        root.setBackgroundColor(0xFF101820);
         web=new WebView(this);
-        web.setBackgroundColor(0xFFF5F7FA);
-        setContentView(web);
+        web.setBackgroundColor(0xFF101820);
+        root.addView(web,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT));
         if(Build.VERSION.SDK_INT>=30){
-            // Target SDK 35 draws edge to edge: respect system bars and keyboard.
-            web.setOnApplyWindowInsetsListener((v,insets)->{
-                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());
-                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-                return insets;
-            });web.requestApplyInsets();
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller=getWindow().getInsetsController();
+            if(controller!=null)controller.setSystemBarsAppearance(0,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets safe=insets.getInsets(
+                    WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }else{
+            getWindow().getDecorView().setSystemUiVisibility(0);
         }
+        setContentView(root);
+        root.requestApplyInsets();
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);
