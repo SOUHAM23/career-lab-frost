@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
                 Uri uri=req.getUrl();String path=uri.getPath();
-                if(!CLOUD_HOST.isEmpty()&&"https".equals(uri.getScheme())&&CLOUD_HOST.equals(uri.getHost())&&path!=null&&(path.startsWith("/auth/v1/")||path.startsWith("/rest/v1/")))return null;
+                if(!CLOUD_HOST.isEmpty()&&"https".equals(uri.getScheme())&&CLOUD_HOST.equals(uri.getHost())&&path!=null&&(path.startsWith("/auth/v1/")||path.startsWith("/rest/v1/")||path.equals("/functions/v1/username-login")))return null;
                 if("https".equals(uri.getScheme())&&HOST.equals(uri.getHost())&&path!=null&&path.startsWith("/assets/")){
                     String file=path.substring("/assets/".length());
                     if(ASSETS.contains(file))try{
